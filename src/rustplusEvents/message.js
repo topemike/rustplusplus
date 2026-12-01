@@ -234,11 +234,11 @@ async function messageBroadcastEntityChangedSmartAlarm(rustplus, client, message
             await RaidHandler.onAlarmTriggered(client, rustplus, rustplus.guildId, serverId, entityId);
         }
         else {
-            await DiscordMessages.sendSmartAlarmTriggerMessage(rustplus.guildId, serverId, entityId);
-
+            /* The game chat first: it must not wait for Discord */
             if (instance.generalSettings.smartAlarmNotifyInGame) {
                 rustplus.sendInGameMessage(`${server.alarms[entityId].name}: ${server.alarms[entityId].message}`);
             }
+            await DiscordMessages.sendSmartAlarmTriggerMessage(rustplus.guildId, serverId, entityId);
         }
     }
 

@@ -56,6 +56,11 @@ module.exports = {
         groupLoginWindowMinutes: parseInt(process.env.RPP_TRACKER_GROUP_LOGIN_WINDOW_MINUTES) || 10,
         groupLoginCooldownMinutes: parseInt(process.env.RPP_TRACKER_GROUP_LOGIN_COOLDOWN_MINUTES) || 30
     },
+    cameraWatch: {
+        /* The bot looking at the base cameras by itself: off unless RPP_CAMERA_WATCH=true (it did not work
+           well and slowed the bot down) */
+        enabled: process.env.RPP_CAMERA_WATCH === 'true'
+    },
     raid: {
         /* Grouped raid alarms: reminder every N minutes while nobody acknowledges */
         reminderMinutes: parseInt(process.env.RPP_RAID_REMINDER_MINUTES) || 2,

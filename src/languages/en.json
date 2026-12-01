@@ -1083,6 +1083,7 @@
     "camWatchNone": "👁️ Camera watch: no cameras. Add one with {cmd} CODE",
     "camWatchPausedInGame": " (paused: the bot's account is in the game)",
     "camWatchPausedFor": " (paused for {minutes} more min; {cmd} resume to end it)",
+    "camWatchFeatureOff": "Camera watch is turned off on this bot.",
     "camWatchOn": "ON",
     "camWatchOff": "OFF",
     "camWatchStatus": "👁️ Camera watch {state}{paused}. Cameras: {cameras}.{friends}",

@@ -1083,6 +1083,7 @@
     "camWatchNone": "👁️ Vigilancia: ninguna cámara. Añade una con {cmd} CODIGO",
     "camWatchPausedInGame": " (en pausa: la cuenta del bot está en el juego)",
     "camWatchPausedFor": " (en pausa {minutes} min más; {cmd} seguir para quitarla)",
+    "camWatchFeatureOff": "La vigilancia de cámaras está desactivada en este bot.",
     "camWatchOn": "ACTIVADA",
     "camWatchOff": "DESACTIVADA",
     "camWatchStatus": "👁️ Vigilancia {state}{paused}. Cámaras: {cameras}.{friends}",

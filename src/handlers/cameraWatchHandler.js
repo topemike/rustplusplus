@@ -248,6 +248,7 @@ function command(rustplus, client, raw) {
     const word = m[1].toLowerCase();
     if (![`${prefix}vigilar`, `${prefix}watch`].includes(word)) return null;
     if (!client.getInstance(rustplus.guildId)) return null;
+    if (!require('../../config').cameraWatch.enabled) return client.intlGet(rustplus.guildId, 'camWatchFeatureOff');
 
     const instance = client.getInstance(rustplus.guildId);
     const cfg = settings(instance);
@@ -343,6 +344,11 @@ module.exports = {
     _state: state,
     start: function (client) {
         if (client.cameraWatchIntervalId) clearInterval(client.cameraWatchIntervalId);
+        client.cameraWatchIntervalId = null;
+        if (!require('../../config').cameraWatch.enabled) {
+            client.log(client.intlGet(null, 'infoCap'), 'Camera watch is off (RPP_CAMERA_WATCH is not true).');
+            return;
+        }
         client.cameraWatchIntervalId = setInterval(async () => {
             const now = Date.now();
             for (const guildId of Object.keys(client.rustplusInstances || {})) {
