@@ -35,6 +35,14 @@ function isValidUrl(url) {
     return false;
 }
 
+/* "~13h", "~2d 4h", "~40m": enough to plan, and it does not change on every reading */
+function roughHours(hours) {
+    if (!(hours > 0)) return '0m';
+    if (hours < 1) return `~${Math.max(10, Math.round(hours * 6) * 10)}m`;
+    const h = Math.round(hours);
+    return h >= 24 ? `~${Math.floor(h / 24)}d ${h % 24}h` : `~${h}h`;
+}
+
 module.exports = {
     getEmbed: function (options = {}) {
         const embed = new Discord.EmbedBuilder();
@@ -372,7 +380,12 @@ module.exports = {
             }
             else {
                 let upkeepTime = Timer.secondsToFullScale(seconds);
-                upkeep = `\`${upkeepTime}\``;
+                /* Discord's own countdown ("in 13 hours"), counted on each screen: the message does not
+                   have to be edited every few seconds to keep it right (Discord holds back edits of
+                   older messages, which made every monitor hours late). Rounded to 5 minutes so the
+                   small changes between readings do not change the message either. */
+                const shown = Math.round(expiry / 300) * 300;
+                upkeep = `<t:${shown}:R> (<t:${shown}:f>)`;
                 instance.serverList[serverId].storageMonitors[entityId].upkeep = `${upkeepTime}`;
             }
             description += `\n**${Client.client.intlGet(guildId, 'upkeep')}** ${upkeep}`;
@@ -384,7 +397,7 @@ module.exports = {
                 for (const m of breakdown.materials) {
                     description += `\n${m.limiting ? '\u26A0\uFE0F' : '\u2022'} ` +
                         `${Client.client.intlGet(guildId, `upkeepMat_${m.key}`)}: ${UpkeepRates.fmtAmount(m.count)} ` +
-                        `(${UpkeepRates.fmtAmount(m.perHour)}/h) \u2192 \`${Timer.secondsToFullScale(m.hours * 3600) || '0m'}\``;
+                        `(${UpkeepRates.fmtAmount(m.perHour)}/h) \u2192 \`${roughHours(m.hours)}\``;
                 }
                 if (breakdown.add.length > 0) {
                     description += `\n**${Client.client.intlGet(guildId, 'upkeepFor24')}** ` + breakdown.add.map(a =>

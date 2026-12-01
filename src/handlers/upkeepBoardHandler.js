@@ -81,7 +81,8 @@ function line(client, guildId, tc, now) {
     const advice = left < 24 * HOUR_MS ? UpkeepRates.shortAdvice(client, guildId, tc.breakdown) : null;
     return client.intlGet(guildId, 'upkeepBoardLine', {
         icon: icon, name: tc.name, where: where,
-        countdown: `\`${hoursMinutes(left)}\``, date: `<t:${tc.expiry}:f>`
+        /* Discord's own countdown: right on every screen without editing the message */
+        countdown: `<t:${Math.round(tc.expiry / 300) * 300}:R>`, date: `<t:${Math.round(tc.expiry / 300) * 300}:f>`
     }) + (advice ? `\n\u2003${advice}` : '');
 }
 
@@ -103,7 +104,7 @@ function getContent(client, guildId, tcs, now) {
 function signature(tcs, now) {
     return JSON.stringify(tcs.map(tc => [tc.id, tc.name, tc.location, tc.reachable, tc.status, tc.notConnected, tc.notRead,
         tc.breakdown ? tc.breakdown.add.map(a => `${a.key}${Math.round(a.amount / 1000)}`).join() : '',
-        tc.expiry ? Math.ceil((tc.expiry * 1000 - now) / 60000) : 0,
+        tc.expiry ? Math.round(tc.expiry / 300) : 0,
         tc.expiry ? (tc.expiry * 1000 - now < 6 * HOUR_MS ? 2 : (tc.expiry * 1000 - now < 24 * HOUR_MS ? 1 : 0)) : -1]));
 }
 

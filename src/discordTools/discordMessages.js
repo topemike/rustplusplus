@@ -54,6 +54,17 @@ function contentHash(content) {
     }
 }
 
+/* Shortest time between two edits of the same message: longer for messages older than an hour,
+   whose edits Discord limits much more */
+const EDIT_GAP = { fresh: 15 * 1000, old: 60 * 1000 };
+function minEditGap(messageId) {
+    try {
+        const created = Number((BigInt(`${messageId}`) >> 22n) + 1420070400000n);
+        return Date.now() - created > 60 * 60 * 1000 ? EDIT_GAP.old : EDIT_GAP.fresh;
+    }
+    catch (e) { return EDIT_GAP.old; }
+}
+
 function stillThere(message) {
     try {
         const cache = message.channel && message.channel.messages && message.channel.messages.cache;
@@ -85,6 +96,7 @@ async function doEdit(guildId, channelId, messageId, content) {
 
 module.exports = {
     _editStates: editStates,
+    _editGap: EDIT_GAP,
     /**
      *  Editing a message with the same images it already has: the images are not uploaded again
      *  (Discord keeps the attachments of a message when an edit does not mention them). Every edit
@@ -161,15 +173,35 @@ module.exports = {
            channel cache: then it is sent again) */
         if (state.hash === hash && state.message && Date.now() - state.at < SAME_CONTENT_REFRESH_MS &&
             stillThere(state.message)) {
+            if (state.deferred) { clearTimeout(state.deferred.timer); state.deferred = null; }
             return state.message;
         }
+        /* Edited a moment ago: the newest content is sent when the gap is over, without making the
+           caller wait (Discord holds back frequent edits, much more for messages older than an hour:
+           every edit was then taking minutes and all updates came hours late) */
+        const gap = minEditGap(messageId);
+        if (state.message && state.lastEditAt && Date.now() - state.lastEditAt < gap && stillThere(state.message)) {
+            if (state.deferred) state.deferred.content = content;
+            else {
+                const wait = gap - (Date.now() - state.lastEditAt);
+                const deferred = state.deferred = { content, timer: null };
+                deferred.timer = setTimeout(() => {
+                    if (editStates[key] !== state || state.deferred !== deferred) return;
+                    state.deferred = null;
+                    module.exports.editMessage(guildId, channelId, messageId, deferred.content).catch(() => { });
+                }, wait);
+                if (deferred.timer.unref) deferred.timer.unref();
+            }
+            return state.message;
+        }
+        if (state.deferred) { clearTimeout(state.deferred.timer); state.deferred = null; }
 
         state.busy = true;
         let result;
         try {
             result = await doEdit(guildId, channelId, messageId, content);
             if (result && result !== GONE) {
-                state.hash = hash; state.at = Date.now(); state.message = result;
+                state.hash = hash; state.at = Date.now(); state.message = result; state.lastEditAt = Date.now();
             }
             else if (result === GONE) {
                 delete editStates[key];
