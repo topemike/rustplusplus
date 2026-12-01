@@ -332,8 +332,9 @@ async function sendOrEditIncident(client, guildId, incident, mention) {
             if (!incident.channelId) incident.channelId = raidChannel(instance);
             const message = await DiscordMessages.sendMessage(guildId, content, incident.messageId, incident.channelId);
             if (message && message.id) incident.messageId = message.id;
-            /* Pinned until someone has seen it or the raid is over */
-            await setPinned(client, guildId, incident, !incident.endedAt && !incident.acknowledgedBy);
+            /* Not pinned any more (extra Discord requests during the raid); a raid message pinned by
+               an older version is unpinned, without waiting for it */
+            if (incident.pinned) setPinned(client, guildId, incident, false).catch(() => { });
             incident.lastEditAt = Date.now();
             incident.dirty = false;
         } while (incident.resend);
@@ -346,9 +347,9 @@ async function sendOrEditIncident(client, guildId, incident, mention) {
 async function sendReminder(client, guildId, incident) {
     const instance = client.getInstance(guildId);
     const channelId = incident.channelId || raidChannel(instance);
-    /* Always the same single reminder: the previous one is removed and posted again (a new message
-       is what makes @everyone ring). The button is only on the raid message. */
-    await deleteReminder(guildId, incident);
+    /* A new message is what makes @everyone ring. Nothing is deleted during the raid (that only took
+       time while the raid was on): the reminders are removed when the raid is over, and the raid
+       message stays as the final report. The button is only on the raid message. */
     const content = {
         content: getMention(client, guildId),
         embeds: [DiscordEmbeds.getEmbed({
@@ -362,12 +363,20 @@ async function sendReminder(client, guildId, incident) {
     };
     const message = await DiscordMessages.sendMessage(guildId, content, null, channelId);
     if (!message || !message.id) return;
-    /* LO VEO or the end of the raid came while it was being posted: it is not needed any more */
-    if (incident.acknowledgedBy || incident.endedAt) {
-        await deleteLater(guildId, channelId, message.id);
-        return;
-    }
-    incident.reminderId = message.id;
+    if (!incident.reminderIds) incident.reminderIds = [];
+    incident.reminderIds.push({ channelId, id: message.id });
+    /* The raid ended while it was being posted: removed with the others */
+    if (incident.endedAt) cleanupReminders(guildId, incident);
+}
+
+/* Raid over: the reminders go (in the background, nothing waits for it), the raid message stays */
+function cleanupReminders(guildId, incident) {
+    const list = incident.reminderIds || [];
+    incident.reminderIds = [];
+    if (incident.reminderId) { list.push({ channelId: incident.channelId, id: incident.reminderId }); incident.reminderId = null; }
+    (async () => {
+        for (const r of list) await deleteLater(guildId, r.channelId, r.id);
+    })().catch(() => { });
 }
 
 /* Reminders whose delete failed (Discord down or slow): retried on every tick until they are gone,
@@ -392,13 +401,6 @@ async function retryLeftoverReminders() {
         r.tries++;
         if (ok || r.tries > 200) leftoverReminders.splice(leftoverReminders.indexOf(r), 1);
     }
-}
-
-async function deleteReminder(guildId, incident) {
-    if (!incident.reminderId) return;
-    const id = incident.reminderId;
-    incident.reminderId = null;
-    await deleteLater(guildId, incident.channelId, id);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -570,19 +572,21 @@ async function endIncident(client, guildId, incident, now = Date.now(), alarmsLo
     if (incident.endedAt) return;
     incident.endedAt = now;
     incident.alarmsLost = alarmsLost;
-    await deleteReminder(guildId, incident);
+    /* Game chat first (it does not wait for Discord), then the final report (count, duration...),
+       then the reminders are removed in the background */
+    const instance = client.getInstance(guildId);
+    const rustplus = client.rustplusInstances ? client.rustplusInstances[guildId] : null;
+    if (rustplus && instance.generalSettings.smartAlarmNotifyInGame) {
+        rustplus.sendInGameMessage(client.intlGet(guildId, 'raidEndedInGame', { count: incident.count }));
+    }
     await sendOrEditIncident(client, guildId, incident, false);
+    cleanupReminders(guildId, incident);
     require('../util/dailyStats.js').recordRaid(guildId, {
         start: incident.startedAt,
         end: incident.lastTriggerAt,
         count: incident.count,
         alarms: Object.values(incident.alarms).map(a => a.name).join(', ')
     });
-    const instance = client.getInstance(guildId);
-    const rustplus = client.rustplusInstances ? client.rustplusInstances[guildId] : null;
-    if (rustplus && instance.generalSettings.smartAlarmNotifyInGame) {
-        rustplus.sendInGameMessage(client.intlGet(guildId, 'raidEndedInGame', { count: incident.count }));
-    }
 }
 
 /* A Smart Alarm stopped responding: if it was part of the active raid, the raid is over */
@@ -618,8 +622,8 @@ async function acknowledge(client, interaction) {
         embeds: [getIncidentEmbed(client, guildId, incident)],
         components: [getAckButton(client, guildId, incident)]
     });
-    await setPinned(client, guildId, incident, false);
-    await deleteReminder(guildId, incident);
+    /* No more reminders from now on; the ones posted are removed when the raid is over */
+    if (incident.pinned) setPinned(client, guildId, incident, false).catch(() => { });
     incident.lastEditAt = Date.now();
     incident.dirty = false;
 }
