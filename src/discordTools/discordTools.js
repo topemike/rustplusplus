@@ -161,6 +161,9 @@ module.exports = {
                 catch (e) {
                     Client.client.log(Client.client.intlGet(null, 'errorCap'),
                         Client.client.intlGet(null, 'couldNotFindMessage', { message: messageId }), 'error');
+                    /* undefined: the message does not exist. null: Discord could not answer now (it may
+                       well exist: it must not be taken as deleted and posted again) */
+                    if (!(e && (e.code === 10008 || e.code === 10003 || e.status === 404))) return null;
                 }
             }
         }
@@ -193,9 +196,46 @@ module.exports = {
             if (unknown(e)) return true;
             Client.client.log(Client.client.intlGet(null, 'errorCap'),
                 Client.client.intlGet(null, 'couldNotDeleteMessage', { message: messageId }), 'error');
+            module.exports.retryDeleteLater(guildId, channelId, messageId);
             return false;
         }
     },
+
+    /* A delete Discord could not do now (error, outage): tried again every minute for an hour, so a
+       deleted device or an old reminder does not stay in the channel */
+    pendingDeletes: new Map(),
+    retryDeleteLater: function (guildId, channelId, messageId) {
+        const key = `${channelId}/${messageId}`;
+        const entry = module.exports.pendingDeletes.get(key) || { guildId, channelId, messageId, tries: 0 };
+        module.exports.pendingDeletes.set(key, entry);
+        if (module.exports._deleteTimer) return;
+        module.exports._deleteTimer = setInterval(async () => {
+            for (const [k, d] of [...module.exports.pendingDeletes.entries()]) {
+                module.exports.pendingDeletes.delete(k);
+                d.tries++;
+                let ok = false;
+                try {
+                    const channel = module.exports.getTextChannelById(d.guildId, d.channelId);
+                    if (!channel) ok = true;
+                    else {
+                        await channel.messages.delete(d.messageId);
+                        ok = true;
+                    }
+                }
+                catch (e) {
+                    ok = !!(e && (e.code === 10008 || e.code === 10003 || e.status === 404));
+                }
+                if (!ok && d.tries < 60) module.exports.pendingDeletes.set(k, d);
+            }
+            if (module.exports.pendingDeletes.size === 0) {
+                clearInterval(module.exports._deleteTimer);
+                module.exports._deleteTimer = null;
+            }
+        }, module.exports.DELETE_RETRY_MS);
+        if (module.exports._deleteTimer.unref) module.exports._deleteTimer.unref();
+    },
+    DELETE_RETRY_MS: 60 * 1000,
+    _deleteTimer: null,
 
     addCategory: async function (guildId, name) {
         const guild = module.exports.getGuild(guildId);

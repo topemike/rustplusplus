@@ -488,13 +488,18 @@ async function trigger(client, rustplus, guildId, serverId, entityId, alarm, isS
     if (!isSmartAlarm && alarm.message) incident.pluginNote = `${alarm.message}`.slice(0, 300);
     incident.dirty = true;
 
-    /* The alert first (with the mention), the actions after: they can take a few seconds */
+    /* The game chat and the defences must not wait for Discord (when Discord is slow an edit or a
+       post can take minutes): the in-game alert goes first, the Discord alert (with the mention) is
+       started at the same time, and the actions (turrets, SAM...) run while it is on its way. */
+    let discordAlert = null;
     if (isNew) {
-        await sendOrEditIncident(client, guildId, incident, true);
         /* Plugin alerts always went to the game chat; Smart Alarms follow their setting */
         if (rustplus && (!isSmartAlarm || instance.generalSettings.smartAlarmNotifyInGame)) {
             rustplus.sendInGameMessage(`${alarm.name}: ${alarm.message}`);
         }
+        discordAlert = sendOrEditIncident(client, guildId, incident, true).catch((e) => {
+            client.log(client.intlGet(null, 'errorCap'), `Raid message: ${e}`, 'error');
+        });
     }
 
     /* Alarm actions (rate limited) */
@@ -522,6 +527,7 @@ async function trigger(client, rustplus, guildId, serverId, entityId, alarm, isS
         /* Show what was done */
         if (incident.actionsText) incident.dirty = true;
     }
+    if (discordAlert) await discordAlert;
 }
 
 /**

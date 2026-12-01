@@ -57,6 +57,7 @@ function contentHash(content) {
 /* Shortest time between two edits of the same message: longer for messages older than an hour,
    whose edits Discord limits much more */
 const EDIT_GAP = { fresh: 15 * 1000, old: 60 * 1000 };
+const EDIT_RETRY_MS = 30 * 1000;   /* a failed edit is tried again after this */
 function minEditGap(messageId) {
     try {
         const created = Number((BigInt(`${messageId}`) >> 22n) + 1420070400000n);
@@ -78,6 +79,7 @@ function stillThere(message) {
 async function doEdit(guildId, channelId, messageId, content) {
     if (DiscordTools.deletedByBot && DiscordTools.deletedByBot.has(`${messageId}`)) return undefined;
     const message = await DiscordTools.getMessageById(guildId, channelId, messageId);
+    if (message === null) return undefined;     /* Discord could not answer: not deleted, tried again later */
     if (message === undefined) return GONE;
     try {
         return await message.edit(module.exports.withoutReuploads(message, content));
@@ -205,6 +207,18 @@ module.exports = {
             }
             else if (result === GONE) {
                 delete editStates[key];
+            }
+            else if (!(DiscordTools.deletedByBot && DiscordTools.deletedByBot.has(`${messageId}`)) &&
+                !state.deferred && !state.next) {
+                /* The edit failed (Discord error): tried again in a while, unless newer content comes first.
+                   Callers that only update when something changes would otherwise leave it stale. */
+                const deferred = state.deferred = { content, timer: null };
+                deferred.timer = setTimeout(() => {
+                    if (editStates[key] !== state || state.deferred !== deferred) return;
+                    state.deferred = null;
+                    module.exports.editMessage(guildId, channelId, messageId, deferred.content).catch(() => { });
+                }, EDIT_RETRY_MS);
+                if (deferred.timer.unref) deferred.timer.unref();
             }
         }
         finally {
